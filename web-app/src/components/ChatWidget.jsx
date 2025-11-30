@@ -230,7 +230,11 @@ export default function ChatWidget() {
       console.log('📤 Creating direct chat with userId:', userId);
       const response = await createConversation({
         typeConversation: 'DIRECT',
+<<<<<<< HEAD
         participantIds: [userId]
+=======
+        participantIds: [targetId]
+>>>>>>> 7c48312935a1470d0951a89b05716b7e3c0666ed
       });
       
       console.log('📥 Conversation response:', response);
