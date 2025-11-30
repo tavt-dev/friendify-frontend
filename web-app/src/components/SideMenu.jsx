@@ -19,11 +19,17 @@ import ChatOutlinedIcon from "@mui/icons-material/ChatBubbleOutline";
 import BookmarkIcon from "@mui/icons-material/Bookmark";
 import BookmarkOutlinedIcon from "@mui/icons-material/BookmarkBorder";
 import { Link, useLocation } from "react-router-dom";
+import { useUser } from "../contexts/UserContext";
+import { isAdmin } from "../utils/roleHelper";
+import AdminPanelSettingsIcon from "@mui/icons-material/AdminPanelSettings";
+import AdminPanelSettingsOutlinedIcon from "@mui/icons-material/AdminPanelSettingsOutlined";
 
 function SideMenu({ onNavigate }) {
   const location = useLocation();
+  const { user } = useUser();
   const [activeItem, setActiveItem] = React.useState(() => {
     const p = location.pathname || "/";
+    if (p.startsWith("/admin")) return "admin";
     if (p.startsWith("/friends")) return "friends";
     if (p.startsWith("/groups")) return "groups";
     if (p.startsWith("/chat")) return "chat";
@@ -33,7 +39,8 @@ function SideMenu({ onNavigate }) {
 
   React.useEffect(() => {
     const p = location.pathname || "/";
-    if (p.startsWith("/friends")) setActiveItem("friends");
+    if (p.startsWith("/admin")) setActiveItem("admin");
+    else if (p.startsWith("/friends")) setActiveItem("friends");
     else if (p.startsWith("/groups")) setActiveItem("groups");
     else if (p.startsWith("/chat")) setActiveItem("chat");
     else if (p.startsWith("/saved")) setActiveItem("saved");
@@ -77,6 +84,21 @@ function SideMenu({ onNavigate }) {
       to: "/saved" 
     },
   ];
+
+  // Add admin menu item if user is admin
+  const userIsAdmin = isAdmin(user);
+  console.log('[SideMenu] User:', user);
+  console.log('[SideMenu] Is admin?', userIsAdmin);
+  
+  if (userIsAdmin) {
+    menuItems.push({
+      key: "admin",
+      icon: AdminPanelSettingsIcon,
+      iconOutlined: AdminPanelSettingsOutlinedIcon,
+      text: "Quản Trị",
+      to: "/admin"
+    });
+  }
 
   return (
     <>

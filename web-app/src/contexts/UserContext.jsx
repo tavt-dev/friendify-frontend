@@ -29,12 +29,28 @@ export function UserProvider({ children }) {
       setLoading(true);
       setError(null);
       const response = await getMyInfo();
-      if (response.data?.result) {
-        setUser(response.data.result);
+      console.log('[UserContext] getMyInfo response:', response);
+      
+      // Handle different response formats
+      let userData = null;
+      if (response?.data?.result) {
+        userData = response.data.result;
+      } else if (response?.data) {
+        userData = response.data;
+      } else if (response?.result) {
+        userData = response.result;
+      }
+      
+      console.log('[UserContext] Parsed user data:', userData);
+      console.log('[UserContext] User roles:', userData?.roles);
+      
+      if (userData) {
+        setUser(userData);
       } else {
         setUser(null);
       }
     } catch (err) {
+      console.error('[UserContext] Error loading user:', err);
       setError(err);
       if (err?.response?.status === 401) {
         logOut();

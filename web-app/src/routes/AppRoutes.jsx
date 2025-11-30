@@ -13,6 +13,7 @@ import RegisterPage from '../pages/RegisterPage'
 import ForgotPasswordPage from '../pages/ForgotPasswordPage'
 import VerifyOtpPage from "../pages/VerifyOtpPage";
 import OAuthCallbackPage from "../pages/OAuthCallbackPage";
+import AdminPage from '../pages/AdminPage'
 
 const AppRoutes = () => {
   return (
@@ -30,6 +31,7 @@ const AppRoutes = () => {
       <Route path="/saved" element={<SavedPage />} />
       <Route path="/settings" element={<SettingsPage />} />
       <Route path="/search" element={<SearchPage />} />
+      <Route path="/admin" element={<AdminPage />} />
       <Route path="/verify-user" element={<VerifyOtpPage />} />
       <Route path="/oauth2/redirect" element={<OAuthCallbackPage />} />
 

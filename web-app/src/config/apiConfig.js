@@ -34,6 +34,11 @@ export const API_ENDPOINTS = {
     INTROSPECT: '/identity/auth/introspect',
     MY_INFO: '/identity/users/myInfo',
     CHANGE_PASSWORD: '/identity/users/change-password',
+    GET_ALL_USERS: '/identity/users', // Admin: Get all users
+    GET_USER_BY_ID: '/identity/users/:id', // Admin: Get user by ID
+    UPDATE_USER: '/identity/users/:id', // Admin: Update user
+    DELETE_USER: '/identity/users/:id', // Admin: Delete user
+    GET_ALL_ROLES: '/identity/roles', // Admin: Get all roles
   },
 
   // --- PROFILE SERVICE (Port 8082) ---
@@ -47,6 +52,8 @@ export const API_ENDPOINTS = {
     GET_ALL_PROFILES: '/profile/users',
     GET_PROFILE: '/profile/users/:id', 
     BATCH_PROFILES: '/profile/internal/users/batch',
+    UPDATE_USER: '/identity/users/:id', // Admin update user
+    DELETE_USER: '/identity/users/:id', // Admin delete user
   },
 
   // --- POST SERVICE (Port 8084) ---

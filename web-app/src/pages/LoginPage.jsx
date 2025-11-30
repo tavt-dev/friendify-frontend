@@ -31,6 +31,8 @@ import { useNavigate, Link, useLocation } from "react-router-dom";
 
 import { logIn, isAuthenticated, loginWithGoogle } from "../services/identityService";
 import { useUser } from "../contexts/UserContext";
+import { isAdmin } from "../utils/roleHelper";
+import { getMyInfo } from "../services/userService";
 
 import LoginPanel from "../components/LoginPanel";
 import { useColorMode } from "../contexts/ThemeContext";
@@ -39,7 +41,7 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { mode, toggleColorMode } = useColorMode();
-  const { loadUser } = useUser();
+  const { loadUser, user } = useUser();
   
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -96,8 +98,28 @@ export default function LoginPage() {
     try {
       const res = await logIn(username.trim(), password);
       if (res?.status === 200) {
+        // Load user data to context
         await loadUser();
-        navigate("/");
+        
+        // Get user info directly from API to check role immediately
+        try {
+          const userResponse = await getMyInfo();
+          const userData = userResponse?.data?.result || userResponse?.data || userResponse?.result;
+          
+          console.log('[LoginPage] User data after login:', userData);
+          console.log('[LoginPage] Is admin?', isAdmin(userData));
+          
+          // Redirect based on role
+          if (userData && isAdmin(userData)) {
+            navigate("/admin");
+          } else {
+            navigate("/");
+          }
+        } catch (userErr) {
+          console.error('[LoginPage] Error getting user info:', userErr);
+          // If error getting user, just go to home
+          navigate("/");
+        }
       } else {
         setSnack({ open: true, message: "Không thể đăng nhập. Vui lòng thử lại.", severity: "error" });
       }
