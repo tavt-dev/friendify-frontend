@@ -74,22 +74,6 @@ const CreateChatPopover = ({ anchorEl, open, onClose, onSelectUser, onCreateGrou
 
         const { items: usersList } = extractArrayFromResponse(response.data);
         
-<<<<<<< HEAD
-        // Normalize user data - prioritize userId field from API
-        const normalizedUsers = usersList.map(user => {
-          // Get userId - prioritize userId field from API response
-          const userId = user.userId || user.id || user._id;
-          return {
-            id: userId, // Use for internal reference
-            userId: userId, // Also include userId field for consistency
-            username: user.username || user.userName || '',
-            firstName: user.firstName || '',
-            lastName: user.lastName || '',
-            avatar: user.avatar || user.avatarUrl || null,
-            email: user.email || null,
-          };
-        });
-=======
         // Normalize user data
         const normalizedUsers = usersList.map(user => ({
           id: user.userId || user.id || user._id,
@@ -99,7 +83,6 @@ const CreateChatPopover = ({ anchorEl, open, onClose, onSelectUser, onCreateGrou
           avatar: user.avatar || user.avatarUrl || null,
           email: user.email || null,
         }));
->>>>>>> 7c48312935a1470d0951a89b05716b7e3c0666ed
 
         setSearchResults(normalizedUsers);
       } catch (err) {

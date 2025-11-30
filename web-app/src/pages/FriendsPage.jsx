@@ -556,10 +556,6 @@ export default function FriendsPage() {
       const { items: results } = extractArrayFromResponse(response.data);
       
       const resultsWithStatus = results.map(user => {
-<<<<<<< HEAD
-        // Prioritize userId field from API response
-=======
->>>>>>> 7c48312935a1470d0951a89b05716b7e3c0666ed
         const userId = user.userId || user.id;
         return {
           ...user,
@@ -1427,10 +1423,6 @@ export default function FriendsPage() {
               ) : (
                 <Grid container spacing={2.5}>
                   {searchResults.map((user) => {
-<<<<<<< HEAD
-                    // Prioritize userId field from API response
-=======
->>>>>>> 7c48312935a1470d0951a89b05716b7e3c0666ed
                     const userId = user.userId || user.id;
                     const userName = user.firstName && user.lastName 
                       ? `${user.lastName} ${user.firstName}`.trim() 
