@@ -20,14 +20,19 @@
     "stompjs": "^2.3.3"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@types/sockjs-client": "^1.5.4",
     "@types/stompjs": "^2.3.10",
     "@vitejs/plugin-react": "^5.1.0",
-    "vite": "^5.1.3"
+    "vite": "^5.1.3",
+    "vitest": "^3.2.4"
   },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:contract": "node scripts/check-api-contract.mjs"
   }
 }
