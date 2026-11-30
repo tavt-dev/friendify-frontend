@@ -49,6 +49,7 @@ import {
   markMessageAsRead,
 } from '../services/chatService';
 import { websocketService } from '../services/websocketService';
+import { normalizeMessage, mergeChatMessage, reconcileMessageSnapshot } from '../utils/chatHelpers';
 import CreateChatPopover from './CreateChatPopover';
 import dayjs from 'dayjs';
 import relativeTime from 'dayjs/plugin/relativeTime';
@@ -62,6 +63,7 @@ export default function ChatWidget() {
   const isDark = theme.palette.mode === 'dark';
   const { user: currentUser, loading: userLoading } = useUser();
 
+  const currentUserId = currentUser?.userId || currentUser?.id;
   const [conversations, setConversations] = useState([]);
   const [selectedConversation, setSelectedConversation] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -80,6 +82,7 @@ export default function ChatWidget() {
   const [selectedConversationForMenu, setSelectedConversationForMenu] = useState(null);
 
   const messagesEndRef = useRef(null);
+  const messageLoadsRef = useRef({});
   const typingTimeoutRef = useRef({});
 
   const scrollToBottom = () => {
@@ -119,69 +122,59 @@ export default function ChatWidget() {
   }, []);
 
   const loadMessages = useCallback(async (conversationId) => {
+    const liveEvents = [];
+    const activeLoads = messageLoadsRef.current[conversationId] ||= new Set();
+    activeLoads.add(liveEvents);
     try {
       const response = await getMessagesPaginated(conversationId, 1, 50);
       if (response?.data?.result) {
         const data = response.data.result;
         const newMessages = data.data || data.items || data.content || [];
-        setMessages(newMessages.reverse());
+        const normalized = newMessages.map(message => normalizeMessage(message, currentUserId));
+        setMessages(previous => reconcileMessageSnapshot(normalized, previous, liveEvents));
+        await Promise.all(normalized.filter(message => !message.me).map(message => markMessageAsRead(message.id)));
+        const unreadResponse = await getUnreadCount(conversationId);
+        setUnreadCounts(previous => ({ ...previous, [conversationId]: unreadResponse.data?.result || 0 }));
         setTimeout(scrollToBottom, 100);
       }
     } catch (error) {
       console.error('Error loading messages:', error);
+    } finally {
+      activeLoads.delete(liveEvents);
     }
-  }, []);
+  }, [currentUserId]);
 
   useEffect(() => {
     loadConversations();
   }, [loadConversations]);
 
   useEffect(() => {
-    const handleConnect = () => {
-      setWsConnected(true);
-      if (selectedConversation) {
-        websocketService.subscribeToMessages(selectedConversation.id, handleNewMessage);
-      }
-    };
-
-    const handleDisconnect = () => {
-      setWsConnected(false);
-    };
-
-    websocketService.connect(handleConnect, (error) => {
-      console.error('WebSocket error:', error);
-      setWsConnected(false);
-    });
-
+    if (!currentUserId) return;
     websocketService.onConnectionChange(setWsConnected);
+    websocketService.connect();
+    return () => websocketService.offConnectionChange(setWsConnected);
+  }, [currentUserId]);
 
-    return () => {
-      websocketService.offConnectionChange(setWsConnected);
-      if (selectedConversation) {
-        websocketService.unsubscribeFromMessages(selectedConversation.id);
+  const conversationIdsKey = conversations.map(conversation => conversation.id).sort().join(',');
+  useEffect(() => {
+    if (!wsConnected || !conversationIdsKey) return;
+    const subscriptions = conversationIdsKey.split(',').map(id => websocketService.subscribeToMessages(id, data => {
+      const message = normalizeMessage(data, currentUserId);
+      messageLoadsRef.current[id]?.forEach(events => events.push(message));
+      const viewing = chatDialogOpen && selectedConversation?.id === id;
+      if (viewing) {
+        setMessages(previous => mergeChatMessage(previous, message));
+        setTimeout(scrollToBottom, 100);
+        if (!message.me && message.eventType === 'CREATED') markMessageAsRead(message.id).catch(console.error);
       }
-    };
-  }, [selectedConversation]);
-
-  const handleNewMessage = useCallback((message) => {
-    setMessages(prev => {
-      const exists = prev.find(m => m.id === message.id);
-      if (exists) return prev;
-      return [...prev, message];
-    });
-    setTimeout(scrollToBottom, 100);
-    
-    if (message.conversationId === selectedConversation?.id) {
-      markMessageAsRead(message.id).catch(console.error);
-      setUnreadCounts(prev => ({ ...prev, [message.conversationId]: 0 }));
-    } else {
-      setUnreadCounts(prev => ({
-        ...prev,
-        [message.conversationId]: (prev[message.conversationId] || 0) + 1
-      }));
-    }
-    loadConversations();
-  }, [selectedConversation, loadConversations]);
+      if (message.eventType === 'CREATED') {
+        setConversations(previous => previous.map(conversation => conversation.id === id
+          ? { ...conversation, lastMessage: message.message, lastMessageDate: message.createdDate } : conversation));
+        setUnreadCounts(previous => ({ ...previous, [id]: viewing ? 0 : (previous[id] || 0) + (message.me ? 0 : 1) }));
+      } else loadConversations();
+    }));
+    return () => subscriptions.forEach(subscription => subscription.unsubscribe());
+  }, [conversationIdsKey, currentUserId, selectedConversation?.id, chatDialogOpen, wsConnected, loadConversations]);
 
   const handleSendMessage = async () => {
     if (!messageInput.trim() || !selectedConversation || !wsConnected) return;
@@ -198,17 +191,8 @@ export default function ChatWidget() {
     setSelectedConversation(conversation);
     setChatDialogOpen(true);
     
-    if (wsConnected) {
-      websocketService.unsubscribeFromMessages(conversation.id);
-      websocketService.subscribeToMessages(conversation.id, handleNewMessage);
-    }
-    
     await loadMessages(conversation.id);
     
-    const unreadRes = await getUnreadCount(conversation.id);
-    if (unreadRes?.data?.result) {
-      setUnreadCounts(prev => ({ ...prev, [conversation.id]: 0 }));
-    }
   };
 
   const handleCreateDirectChat = async (selectedUser) => {
@@ -315,7 +299,7 @@ export default function ChatWidget() {
     
     if (conversation.participants && currentUser) {
       const otherParticipant = conversation.participants.find(
-        p => (p.userId || p.id) !== (currentUser?.id || currentUser?.userId)
+        p => (p.userId || p.id) !== currentUserId
       );
       if (otherParticipant) {
         return otherParticipant.firstName && otherParticipant.lastName
@@ -333,7 +317,7 @@ export default function ChatWidget() {
     
     if (conversation.participants && conversation.participants.length > 0) {
       const otherParticipant = conversation.participants.find(
-        p => (p.userId || p.id) !== (currentUser?.id || currentUser?.userId)
+        p => (p.userId || p.id) !== currentUserId
       );
       if (otherParticipant) {
         return otherParticipant.avatar || otherParticipant.avatarUrl;
@@ -562,22 +546,21 @@ export default function ChatWidget() {
                   setSelectedConversation(null);
                 }}
                 size="small"
+                aria-label="Đóng cuộc trò chuyện"
               >
                 <CloseIcon />
               </IconButton>
             </DialogTitle>
             <DialogContent sx={{ flex: 1, overflow: 'auto', p: 2 }}>
               {messages.map((message) => {
-                //  const isMe= message.me || 
-                //   (message.sender?.userId || message.sender?.id) === (currentUser?.id || currentUser?.userId);
-                const senderId = message.sender?.userId || message.sender?.id;
-                const myId = currentUser?.id || currentUser?.userId;
-                // const isMe = senderId === myId;
-                const isMe = String(senderId) === String(myId);
-                
+                const isMe = message.me;
+
                 return (
                   <Box
                     key={message.id}
+                    role="article"
+                    aria-label={isMe ? 'Tin nhắn của bạn' : 'Tin nhắn nhận được'}
+                    data-message-id={message.id}
                     sx={{
                       display: 'flex',
                       justifyContent: isMe ? 'flex-end' : 'flex-start',

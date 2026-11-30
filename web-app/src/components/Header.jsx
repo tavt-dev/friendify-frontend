@@ -1,3 +1,4 @@
+import friendifyLogo from '../assets/icons/logo.png';
 import * as React from "react";
 import { styled, alpha } from "@mui/material/styles";
 import { useNavigate, useLocation, Link } from "react-router-dom";
@@ -408,7 +409,7 @@ export default function Header({
           >
             <Box
               component="img"
-              src="/src/assets/icons/logo.png"
+              src={friendifyLogo}
               alt="Friendify Logo"
               onError={(e) => {
                 e.target.style.display = "none";

@@ -1,3 +1,4 @@
+import friendifyLogo from '../assets/icons/logo.png';
 import {
   Box,
   Button,
@@ -327,7 +328,7 @@ export default function ForgotPasswordPage() {
                 <Box sx={{ textAlign: "center", mb: { xs: 2.5, sm: 3 } }}>
                   <Box
                     component="img"
-                    src="/src/assets/icons/logo.png"
+                    src={friendifyLogo}
                     alt="Friendify Logo"
                     onError={(e) => {
                       e.target.style.display = "none";

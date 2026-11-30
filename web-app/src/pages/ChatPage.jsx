@@ -1,3 +1,4 @@
+import { normalizeConversation, normalizeMessage, mergeChatMessage, reconcileMessageSnapshot } from '../utils/chatHelpers';
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   Box,
@@ -97,97 +98,6 @@ const highlightText = (text, searchQuery) => {
   });
 };
 
-const normalizeConversation = (item, currentUserId) => {
-  if (!item) return null;
-  
-  const participants = item.participants || [];
-  const otherParticipant = participants.find(p => 
-    p.userId && String(p.userId) !== String(currentUserId)
-  );
-  
-  return {
-    id: item.id || item.conversationId || item._id,
-    conversationName: item.conversationName || 
-      (otherParticipant ? `${otherParticipant.firstName || ''} ${otherParticipant.lastName || ''}`.trim() || otherParticipant.username : 'Unknown') ||
-      'Unknown',
-    conversationAvatar: item.conversationAvatar || 
-      (otherParticipant?.avatar) || 
-      null,
-    typeConversation: item.typeConversation || item.type || 'DIRECT',
-    participants: participants,
-    modifiedDate: item.modifiedDate || item.updatedAt || item.lastTimestamp || new Date().toISOString(),
-    createdDate: item.createdDate || item.createdAt || new Date().toISOString(),
-    unread: item.unreadCount || item.unread || 0,
-    lastMessage: item.lastMessage || item.lastMessageText || '',
-    lastTimestamp: item.lastTimestamp || item.lastMessageDate || item.modifiedDate || new Date().toISOString(),
-    participantId: otherParticipant?.userId || item.participantId || null,
-  };
-};
-
-const normalizeMessage = (item, currentUserId) => {
-  if (!item) return null;
-  
-  const sender = item.sender || {};
-  const senderId = sender.userId || item.senderId || item.userId;
-  
-  // Ưu tiên dùng item.me từ backend (backend đã tính sẵn)
-  // Sau đó mới so sánh senderId với currentUserId để đảm bảo chính xác
-  let isMe = false;
-  if (typeof item.me === 'boolean') {
-    // Backend đã tính sẵn, ưu tiên dùng
-    isMe = item.me;
-  } else if (currentUserId && senderId) {
-    // Fallback: so sánh senderId với currentUserId nếu backend không có item.me
-    isMe = String(senderId) === String(currentUserId);
-  }
-  
-  // Double check: nếu có senderId và currentUserId, so sánh lại để đảm bảo
-  if (currentUserId && senderId && typeof item.me !== 'boolean') {
-    const calculatedIsMe = String(senderId) === String(currentUserId);
-    if (calculatedIsMe !== isMe) {
-      console.warn('⚠️ Mismatch in me calculation:', {
-        itemMe: item.me,
-        calculatedIsMe,
-        senderId,
-        currentUserId
-      });
-      isMe = calculatedIsMe; // Ưu tiên tính toán từ senderId
-    }
-  }
-  
-  // Đảm bảo pending chỉ áp dụng cho message của chính mình
-  const pending = isMe ? !!item.pending : false;
-  
-  return {
-    id: item.id || item._id || `m-${Date.now()}-${Math.random()}`,
-    conversationId: item.conversationId || null,
-    message: item.message ?? item.content ?? item.text ?? "",
-    createdDate: item.createdDate ?? item.timestamp ?? item.createdAt ?? new Date().toISOString(),
-    me: isMe,
-    sender: sender.userId ? {
-      id: sender.userId,
-      userId: sender.userId,
-      username: sender.username || null,
-      firstName: sender.firstName || null,
-      lastName: sender.lastName || null,
-      avatar: sender.avatar || null,
-      role: sender.role || null,
-      name: sender.firstName || sender.lastName 
-        ? `${sender.firstName || ''} ${sender.lastName || ''}`.trim() 
-        : sender.username || null,
-    } : (isMe ? null : { 
-      id: senderId,
-      userId: senderId,
-      avatar: item.senderAvatar || item.avatar || null,
-      name: item.senderName || null,
-      username: null,
-    }),
-    pending: pending,
-    failed: isMe ? !!item.failed : false,
-  };
-};
-
-
 // ---------- Component ----------
 export default function ChatPage() {
   const theme = useTheme();
@@ -226,6 +136,7 @@ export default function ChatPage() {
   const [addGroupMembersDialogOpen, setAddGroupMembersDialogOpen] = useState(false);
   const messageContainerRef = useRef(null);
   const typingTimeoutRef = useRef({});
+  const messageLoadsRef = useRef({});
 
   // mounted guard to avoid setState on unmounted component
   const mountedRef = useRef(false);
@@ -480,7 +391,7 @@ export default function ChatPage() {
   };
 
   // Fetch conversations from API
-  const fetchConversations = async () => {
+  const fetchConversations = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -531,12 +442,11 @@ export default function ChatPage() {
     } finally {
       if (mountedRef.current) setLoading(false);
     }
-  };
+  }, [currentUserId]);
 
   useEffect(() => {
     fetchConversations();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [fetchConversations]);
 
   // Listen for conversation selection from Header search
   useEffect(() => {
@@ -570,433 +480,68 @@ export default function ChatPage() {
     }
   }, [conversations, isMobile]);
 
-  // Subscribe to all conversations for real-time updates when WebSocket is connected
-  useEffect(() => {
-    if (!websocketService || !websocketService.getConnectionState() || conversations.length === 0) {
-      return;
-    }
+  const conversationIdsKey = conversations.map(conversation => conversation.id).sort().join(',');
 
-    console.log('📡 Subscribing to all conversations for real-time updates');
-
-    // Subscribe to all conversations
-    conversations.forEach((conv) => {
-      try {
-        websocketService.subscribeToMessages(conv.id, (messageData) => {
-          if (!mountedRef.current) return;
-
-          console.log('📨 Received message via WebSocket for conversation:', conv.id, messageData);
-
-          const normalizedMessage = normalizeMessage(messageData, currentUserId);
-          if (!normalizedMessage) return;
-
-          setMessagesMap((prev) => {
-            const existing = prev[conv.id] || [];
-            const exists = existing.some(m => m.id === normalizedMessage.id);
-            if (exists) {
-              // Update existing message to clear pending state if it's our message
-              if (normalizedMessage.me) {
-                return {
-                  ...prev,
-                  [conv.id]: existing.map(m => 
-                    m.id === normalizedMessage.id 
-                      ? { ...m, pending: false, failed: false, me: true }
-                      : m
-                  ),
-                };
-              }
-              return prev;
-            }
-
-            // If this is our own message, remove any pending/temp messages
-            if (normalizedMessage.me) {
-              const filtered = existing.filter(m => 
-                !m.id.startsWith('temp-') && 
-                !(m.me && m.pending)
-              );
-              const serverMessage = { ...normalizedMessage, pending: false, failed: false };
-              return {
-                ...prev,
-                [conv.id]: [...filtered, serverMessage].sort((a, b) =>
-                  new Date(a.createdDate) - new Date(b.createdDate)
-                ),
-              };
-            }
-
-            // For messages from others, never pending
-            const otherMessage = { ...normalizedMessage, pending: false, me: false };
-            return {
-              ...prev,
-              [conv.id]: [...existing, otherMessage].sort((a, b) =>
-                new Date(a.createdDate) - new Date(b.createdDate)
-              ),
-            };
-          });
-
-          setConversations((prev) =>
-            prev.map((c) =>
-              c.id === conv.id
-                ? {
-                    ...c,
-                    lastMessage: normalizedMessage.message,
-                    modifiedDate: normalizedMessage.createdDate,
-                    lastTimestamp: normalizedMessage.createdDate,
-                    unread: normalizedMessage.me ? 0 : (c.unread || 0) + 1,
-                  }
-                : c
-            )
-          );
-
-          if (selectedConversation?.id === conv.id) {
-            scrollToBottom();
-          }
-        });
-        
-        // Subscribe to typing indicators for all conversations
-        websocketService.subscribeToTyping(conv.id, (typingData) => {
-          if (!mountedRef.current) return;
-          
-          const userId = typingData.userId;
-          if (!userId || String(userId) === String(currentUserId)) return;
-          
-          setTypingUsers((prev) => {
-            const current = prev[conv.id] || new Set();
-            const updated = new Set(current);
-            
-            if (typingData.isTyping) {
-              updated.add(userId);
-            } else {
-              updated.delete(userId);
-            }
-            
-            return {
-              ...prev,
-              [conv.id]: updated,
-            };
-          });
-        });
-      } catch (error) {
-        console.error(`Error subscribing to conversation ${conv.id}:`, error);
-      }
-    });
-
-    // Cleanup: unsubscribe when conversations change
-    return () => {
-      conversations.forEach((conv) => {
-        try {
-          websocketService.unsubscribeFromMessages(conv.id);
-        } catch (error) {
-          console.error(`Error unsubscribing from conversation ${conv.id}:`, error);
-        }
-      });
-    };
-  }, [conversations, currentUserId, selectedConversation, scrollToBottom]);
-
-  // WebSocket connection and subscription management
   useEffect(() => {
     if (!currentUserId) return;
+    const handleConnectionChange = connected => {
+      if (mountedRef.current) setWsConnected(connected);
+    };
+    websocketService.onConnectionChange(handleConnectionChange);
+    websocketService.connect();
+    return () => websocketService.offConnectionChange(handleConnectionChange);
+  }, [currentUserId]);
 
-    try {
-      // Track connection state
-      const handleConnectionChange = (connected) => {
-        if (mountedRef.current) {
-          setWsConnected(connected);
-          
-          // When WebSocket reconnects, subscribe to all conversations
-          if (connected && conversations.length > 0) {
-            conversations.forEach((conv) => {
-              if (websocketService && websocketService.getConnectionState()) {
-                try {
-                  // Subscribe to messages
-                  websocketService.subscribeToMessages(conv.id, (messageData) => {
-                    if (!mountedRef.current) return;
-
-                    const normalizedMessage = normalizeMessage(messageData, currentUserId);
-                    if (!normalizedMessage) return;
-
-                    setMessagesMap((prev) => {
-                      const existing = prev[conv.id] || [];
-                      const exists = existing.some(m => m.id === normalizedMessage.id);
-                      if (exists) {
-                        return prev;
-                      }
-
-                      // If this is our own message, replace any optimistic/temp/pending messages
-                      if (normalizedMessage.me) {
-                        const filtered = existing.filter(m => 
-                          !m.id.startsWith('temp-') && 
-                          m.id !== normalizedMessage.id &&
-                          !(m.me && m.pending)
-                        );
-                        const serverMessage = { ...normalizedMessage, pending: false, failed: false };
-                        return {
-                          ...prev,
-                          [conv.id]: [...filtered, serverMessage].sort((a, b) =>
-                            new Date(a.createdDate) - new Date(b.createdDate)
-                          ),
-                        };
-                      }
-
-                      // For messages from others, never pending
-                      const otherMessage = { ...normalizedMessage, pending: false, me: false };
-                      return {
-                        ...prev,
-                        [conv.id]: [...existing, otherMessage].sort((a, b) =>
-                          new Date(a.createdDate) - new Date(b.createdDate)
-                        ),
-                      };
-                    });
-                    
-                  // Subscribe to typing indicators
-                  websocketService.subscribeToTyping(conv.id, (typingData) => {
-                    if (!mountedRef.current) return;
-                    
-                    const userId = typingData.userId;
-                    if (!userId || String(userId) === String(currentUserId)) return;
-                    
-                    setTypingUsers((prev) => {
-                      const current = prev[conv.id] || new Set();
-                      const updated = new Set(current);
-                      
-                      if (typingData.isTyping) {
-                        updated.add(userId);
-                      } else {
-                        updated.delete(userId);
-                      }
-                      
-                      return {
-                        ...prev,
-                        [conv.id]: updated,
-                      };
-                    });
-                  });
-
-                    setConversations((prev) =>
-                      prev.map((c) =>
-                        c.id === conv.id
-                          ? {
-                              ...c,
-                              lastMessage: normalizedMessage.message,
-                              modifiedDate: normalizedMessage.createdDate,
-                              lastTimestamp: normalizedMessage.createdDate,
-                              unread: normalizedMessage.me ? 0 : (c.unread || 0) + 1,
-                            }
-                          : c
-                      )
-                    );
-
-                    if (selectedConversation?.id === conv.id) {
-                      scrollToBottom();
-                    }
-                  });
-                } catch (error) {
-                  console.error(`Error subscribing to conversation ${conv.id}:`, error);
-                }
-              }
-            });
-          }
-        }
-      };
-
-      if (websocketService && typeof websocketService.onConnectionChange === 'function') {
-        websocketService.onConnectionChange(handleConnectionChange);
-
-        // Connect WebSocket
-        websocketService.connect(
-          () => {
-            console.log('✅ WebSocket connected successfully');
-          },
-          (error) => {
-            console.error('❌ WebSocket connection error:', error);
-          }
-        );
-      }
-
-      // Cleanup on unmount
-      return () => {
-        if (websocketService && typeof websocketService.offConnectionChange === 'function') {
-          websocketService.offConnectionChange(handleConnectionChange);
-        }
-        if (websocketService && typeof websocketService.disconnect === 'function') {
-          websocketService.disconnect();
-        }
-      };
-    } catch (error) {
-      console.error('Error setting up WebSocket:', error);
-    }
-  }, [currentUserId, conversations, selectedConversation, scrollToBottom]);
-
-  // Subscribe to messages when conversation is selected
   useEffect(() => {
-    if (!selectedConversation?.id || !websocketService || typeof websocketService.getConnectionState !== 'function') {
-      return;
-    }
-
-    const conversationId = selectedConversation.id;
-
-    // Function to handle incoming messages
-    const handleIncomingMessage = (messageData) => {
-      if (!mountedRef.current) return;
-
-      console.log('📨 Received message via WebSocket for conversation:', conversationId, messageData);
-
-      // Normalize the incoming message
-      const normalizedMessage = normalizeMessage(messageData, currentUserId);
-      if (!normalizedMessage) {
-        console.warn('⚠️ Failed to normalize message:', messageData);
-        return;
-      }
-
-      // Add message to the conversation
-      setMessagesMap((prev) => {
-        const existing = prev[conversationId] || [];
-        
-        // Check if message already exists (avoid duplicates)
-        const exists = existing.some(m => m.id === normalizedMessage.id);
-        if (exists) {
-          console.log('⚠️ Duplicate message ignored, updating pending state:', normalizedMessage.id);
-          // Update existing message to clear pending state if it's our message
-          if (normalizedMessage.me) {
-            return {
-              ...prev,
-              [conversationId]: existing.map(m => 
-                m.id === normalizedMessage.id 
-                  ? { ...m, pending: false, failed: false, ...normalizedMessage }
-                  : m
-              ),
-            };
-          }
-          return prev;
-        }
-
-        // If this is our own message (me: true), replace any optimistic/temp/pending messages
-        if (normalizedMessage.me) {
-          // Remove all temp messages and pending messages
-          const filtered = existing.filter(m => 
-            !m.id.startsWith('temp-') && 
-            m.id !== normalizedMessage.id &&
-            !(m.me && m.pending)
-          );
-          console.log('✅ Replacing optimistic message with server message:', normalizedMessage.id);
-          // Ensure pending is false for server message
-          const serverMessage = { ...normalizedMessage, pending: false, failed: false };
-          const updated = [...filtered, serverMessage].sort((a, b) =>
-            new Date(a.createdDate) - new Date(b.createdDate)
-          );
-          return {
-            ...prev,
-            [conversationId]: updated,
-          };
-        }
-
-        // For messages from others, just add them (never pending)
-        console.log('✅ Adding new message from other user to conversation:', conversationId);
-        const otherMessage = { ...normalizedMessage, pending: false, me: false };
-        const updated = [...existing, otherMessage].sort((a, b) =>
-          new Date(a.createdDate) - new Date(b.createdDate)
-        );
-        return {
-          ...prev,
-          [conversationId]: updated,
-        };
-      });
-
-      // Update conversation list with last message
-      setConversations((prev) =>
-        prev.map((conv) =>
-          conv.id === conversationId
-            ? {
-                ...conv,
-                lastMessage: normalizedMessage.message,
-                modifiedDate: normalizedMessage.createdDate,
-                lastTimestamp: normalizedMessage.createdDate,
-                unread: normalizedMessage.me ? 0 : (conv.unread || 0) + 1,
-              }
-            : conv
-        )
-      );
-
-      // Scroll to bottom when new message arrives
-      setTimeout(() => scrollToBottom(), 100);
-    };
-
-    // Subscribe if WebSocket is connected
-    let unsubscribeMessages = null;
-    let unsubscribeTyping = null;
-    
-    if (websocketService.getConnectionState()) {
-      console.log('📡 Subscribing to conversation:', conversationId);
-      unsubscribeMessages = websocketService.subscribeToMessages(conversationId, handleIncomingMessage);
-
-      // Subscribe to typing indicators
-      unsubscribeTyping = websocketService.subscribeToTyping(conversationId, (typingData) => {
-      if (!mountedRef.current) return;
-
-      console.log('⌨️ Received typing indicator:', typingData);
-
-      const userId = typingData.userId;
-      if (!userId || String(userId) === String(currentUserId)) {
-        console.log('⚠️ Ignoring typing indicator from self or invalid userId');
-        return;
-      }
-
-      setTypingUsers((prev) => {
-        const current = prev[conversationId] || new Set();
-        const updated = new Set(current);
-
-        if (typingData.isTyping) {
-          updated.add(userId);
-          console.log('✅ User is typing:', userId);
+    if (!wsConnected || !currentUserId || !conversationIdsKey) return;
+    const subscriptions = [];
+    for (const conversationId of conversationIdsKey.split(',')) {
+      subscriptions.push(websocketService.subscribeToMessages(conversationId, data => {
+        if (!mountedRef.current) return;
+        const incoming = normalizeMessage(data, currentUserId);
+        messageLoadsRef.current[conversationId]?.forEach(events => events.push(incoming));
+        setMessagesMap(previous => ({
+          ...previous, [conversationId]: mergeChatMessage(previous[conversationId] || [], incoming),
+        }));
+        const viewing = selectedConversation?.id === conversationId;
+        if (incoming.eventType === 'CREATED') {
+          setConversations(previous => previous.map(conversation => conversation.id === conversationId ? {
+            ...conversation, lastMessage: incoming.message, modifiedDate: incoming.createdDate,
+            lastTimestamp: incoming.createdDate,
+            unread: viewing ? 0 : (conversation.unread || 0) + (incoming.me ? 0 : 1),
+          } : conversation));
+          if (viewing && !incoming.me) markMessageAsRead(incoming.id).catch(console.error);
+          setUnreadCounts(previous => ({
+            ...previous, [conversationId]: viewing ? 0 : (previous[conversationId] || 0) + (incoming.me ? 0 : 1),
+          }));
         } else {
-          updated.delete(userId);
-          console.log('❌ User stopped typing:', userId);
+          fetchConversations();
         }
-
-        return {
-          ...prev,
-          [conversationId]: updated,
+        if (viewing) scrollToBottom();
+      }));
+      subscriptions.push(websocketService.subscribeToTyping(conversationId, data => {
+        const userId = data.userId;
+        if (!userId || String(userId) === String(currentUserId)) return;
+        const key = `${conversationId}-${userId}`;
+        clearTimeout(typingTimeoutRef.current[key]);
+        const update = typing => {
+          if (!mountedRef.current) return;
+          setTypingUsers(previous => {
+            const next = new Set(previous[conversationId] || []);
+            if (typing) next.add(userId); else next.delete(userId);
+            return { ...previous, [conversationId]: next };
+          });
         };
-      });
-
-      // Auto-clear typing indicator after 3 seconds if isTyping is true
-      if (typingData.isTyping) {
-        // Clear any existing timeout for this user
-        const timeoutKey = `${conversationId}-${userId}`;
-        if (typingTimeoutRef.current[timeoutKey]) {
-          clearTimeout(typingTimeoutRef.current[timeoutKey]);
-        }
-        
-        // Set new timeout to clear typing indicator
-        typingTimeoutRef.current[timeoutKey] = setTimeout(() => {
-          if (mountedRef.current) {
-            setTypingUsers((prev) => {
-              const current = prev[conversationId] || new Set();
-              const updated = new Set(current);
-              updated.delete(userId);
-              console.log('⏱️ Auto-cleared typing indicator for user:', userId);
-              return {
-                ...prev,
-                [conversationId]: updated,
-              };
-            });
-          }
-          delete typingTimeoutRef.current[timeoutKey];
-        }, 3000);
-      }
-    });
-    } else {
-      console.warn('⚠️ WebSocket not connected, will subscribe when connected');
+        update(data.isTyping);
+        if (data.isTyping) typingTimeoutRef.current[key] = setTimeout(() => update(false), 3000);
+      }));
     }
-
-    // Cleanup subscription when conversation changes or component unmounts
     return () => {
-      if (unsubscribeMessages && websocketService) {
-        websocketService.unsubscribeFromMessages(conversationId);
-      }
-      if (unsubscribeTyping && websocketService) {
-        websocketService.unsubscribeFromTyping(conversationId);
-      }
+      subscriptions.forEach(subscription => subscription?.unsubscribe());
+      Object.values(typingTimeoutRef.current).forEach(clearTimeout);
+      typingTimeoutRef.current = {};
     };
-  }, [selectedConversation, currentUserId, scrollToBottom, websocketService]);
+  }, [conversationIdsKey, currentUserId, wsConnected, selectedConversation?.id, scrollToBottom, fetchConversations]);
 
   // Initialize selection when conversations arrive (only on desktop)
   useEffect(() => {
@@ -1011,6 +556,9 @@ export default function ChatPage() {
     const fetchMessages = async (conversationId) => {
       if (!conversationId) return;
       
+      const liveEvents = [];
+      const activeLoads = messageLoadsRef.current[conversationId] ||= new Set();
+      activeLoads.add(liveEvents);
       setLoadingMessages(prev => ({ ...prev, [conversationId]: true }));
       
       try {
@@ -1042,9 +590,7 @@ export default function ChatPage() {
         
         setMessagesMap((prev) => ({
           ...prev,
-          [conversationId]: normalizedMessages.sort((a, b) => 
-            new Date(a.createdDate) - new Date(b.createdDate)
-          ),
+          [conversationId]: reconcileMessageSnapshot(normalizedMessages, prev[conversationId] || [], liveEvents),
         }));
         
         setMessagesPageMap(prev => ({ ...prev, [conversationId]: 1 }));
@@ -1054,8 +600,8 @@ export default function ChatPage() {
         const unreadMessages = normalizedMessages.filter(msg => !msg.me);
         if (unreadMessages.length > 0) {
           // Mark all unread messages as read (batch operation)
-          Promise.all(
-            unreadMessages.slice(0, 10).map(msg => 
+          await Promise.all(
+            unreadMessages.map(msg =>
               markMessageAsRead(msg.id).catch(err => {
                 console.error('Error marking message as read:', err);
                 return null;
@@ -1118,6 +664,7 @@ export default function ChatPage() {
           }));
         }
       } finally {
+        activeLoads.delete(liveEvents);
         if (!canceled && mountedRef.current) {
           setLoadingMessages(prev => ({ ...prev, [conversationId]: false }));
         }
@@ -1241,11 +788,11 @@ export default function ChatPage() {
               const existing = prev[convId] || [];
               const hasPending = existing.some(m => m.id === tempId && m.pending);
               if (hasPending) {
-                console.warn('⚠️ No WebSocket response after 5s, clearing pending state');
+                console.warn('No server acknowledgement after 5s');
                 return {
                   ...prev,
                   [convId]: existing.map(m => 
-                    m.id === tempId ? { ...m, pending: false } : m
+                    m.id === tempId ? { ...m, pending: false, failed: true } : m
                   ),
                 };
               }
@@ -1897,6 +1444,8 @@ export default function ChatPage() {
                   )}
                   <Tooltip title={wsConnected ? 'Online' : 'Offline'}>
                     <Badge
+                      role="status"
+                      aria-label={wsConnected ? 'Chat đã kết nối' : 'Chat đang kết nối'}
                       overlap="circular"
                       anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
                       variant="dot"
@@ -2127,7 +1676,10 @@ export default function ChatPage() {
                     }
                     
                     return (
-                    <Box 
+                    <Box
+                      role="article"
+                      aria-label={msg.me ? "Tin nhắn của bạn" : "Tin nhắn nhận được"}
+                      data-message-id={msg.id}
                       key={msg.id} 
                       sx={{ 
                         display: "flex", 

@@ -19,6 +19,8 @@ test('real login loads the home page with the identity ID', async ({ page }) => 
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page).toHaveURL(origin + '/');
   await expect(page.getByRole('button', { name: 'add', exact: true })).toBeVisible();
+  await expect(page.getByAltText('Friendify Logo')).toBeVisible();
+  await expect.poll(() => page.getByAltText('Friendify Logo').evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
   expect(errors).toEqual([]);
 });
 
@@ -48,6 +50,7 @@ test('a regular user is denied the admin page', async ({ page }) => {
 test('password reset route opens the actual email and OTP flow', async ({ page }) => {
   await page.goto('/reset-password');
   await expect(page.getByRole('textbox', { name: /email/i })).toBeVisible();
+  await expect.poll(() => page.getByAltText('Friendify Logo').evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
 });
 
 test('mobile home fits the viewport', async ({ page }) => {

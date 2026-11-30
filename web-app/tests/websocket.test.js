@@ -45,3 +45,33 @@ it('cancels scheduled reconnects after explicit logout/disconnect', () => {
     expect(clients).toHaveLength(1);
   } finally { vi.useRealTimers(); }
 });
+
+it('shares a pending connection between the widget and chat page', () => {
+  const callback = vi.fn();
+  service.connect(callback);
+  expect(clients).toHaveLength(1);
+  const client = clients[0]; client.connected = true; client.options.onConnect();
+  expect(callback).toHaveBeenCalledTimes(1);
+});
+it('keeps another consumer subscribed when one unmounts', () => {
+  const client = clients[0]; client.connected = true;
+  const page = vi.fn(); const widget = vi.fn();
+  const pageSubscription = service.subscribeToMessages('shared', page);
+  service.subscribeToMessages('shared', widget);
+  expect(client.subscribe).toHaveBeenCalledTimes(1);
+  const callback = client.subscribe.mock.calls[0][1];
+  pageSubscription.unsubscribe();
+  callback({ body: '{"id":"m"}' });
+  expect(page).not.toHaveBeenCalled();
+  expect(widget).toHaveBeenCalledTimes(1);
+});
+it('restores subscriptions once after reconnect without losing handlers', () => {
+  const client = clients[0]; client.connected = true;
+  const handler = vi.fn(); service.subscribeToMessages('restored', handler);
+  client.connected = false; client.options.onWebSocketClose({ code: 1006 });
+  client.connected = true; client.options.onConnect();
+  const subscriptions = client.subscribe.mock.calls.filter(([topic]) => topic === '/topic/conversation/restored');
+  expect(subscriptions).toHaveLength(2);
+  subscriptions[1][1]({ body: '{"id":"m"}' });
+  expect(handler).toHaveBeenCalledTimes(1);
+});
