@@ -1,6 +1,11 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+const gatewayProxy = {
+  '/api': { target: 'http://localhost:8080', changeOrigin: true, ws: true, timeout: 60000 },
+  '/identity': { target: 'http://localhost:8080', changeOrigin: true, timeout: 60000 },
+};
+
 export default defineConfig({
   plugins: [react()],
   define: {
@@ -8,33 +13,12 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    open: true,
-    proxy: {
-      '/api': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
-        secure: false,
-        ws: true,
-        timeout: 60000,
-        configure: (proxy, options) => {
-          proxy.on('error', (err, req, res) => {
-            console.log('Proxy error:', err);
-          });
-          proxy.on('proxyReq', (proxyReq, req, res) => {
-            console.log('Proxying request:', req.method, req.url);
-          });
-        },
-      },
-      '/identity': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
-        secure: false,
-        timeout: 60000,
-      }
-    }
+    open: false,
+    proxy: gatewayProxy
   },
   preview: {
-    port: 4173
+    port: 4173,
+    proxy: gatewayProxy
   },
   build: {
     outDir: 'dist',

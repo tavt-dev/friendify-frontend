@@ -19,6 +19,7 @@ class WebSocketService {
     this.reconnectAttempts = 0;
     this.maxReconnectAttempts = 5;
     this.reconnectDelay = 3000;
+    this.reconnectTimer = null;
   }
 
   /**
@@ -45,55 +46,11 @@ class WebSocketService {
       this.disconnect();
     }
 
-    // Get WebSocket URL
-    // In development, connect directly to chat service (bypass gateway)
-    // In production, use API Gateway
-    const gatewayUrl = CONFIG.WS_URL || '/api/v1/chat/ws';
-    const directUrl = 'http://localhost:8086/chat/ws';
-    
-    const wsUrl = import.meta.env.DEV ? directUrl : gatewayUrl;
-    
-    console.log('🔌 Connecting to WebSocket:', wsUrl);
-    console.log('📍 Mode:', import.meta.env.DEV ? 'DEVELOPMENT (direct)' : 'PRODUCTION (gateway)');
-    console.log('📍 Current origin:', window.location.origin);
-    if (import.meta.env.DEV) {
-      console.log('📍 Gateway URL (not used):', gatewayUrl);
-    }
-    
-    // Create SockJS connection
-    const socket = new SockJS(wsUrl);
-    
-    // Handle SockJS connection events
-    socket.onopen = () => {
-      console.log('✅ SockJS connection opened');
-    };
-    
-    socket.onerror = (error) => {
-      console.error('❌ SockJS connection error:', error);
-      console.error('Error details:', {
-        type: error.type,
-        target: error.target,
-        currentTarget: error.currentTarget,
-      });
-      this.isConnected = false;
-      if (onError) onError(new Error('SockJS connection failed'));
-    };
-    
-    socket.onclose = (event) => {
-      console.log('SockJS closed:', {
-        code: event.code,
-        reason: event.reason,
-        wasClean: event.wasClean,
-      });
-      if (event.code !== 1000) {
-        console.warn('⚠️ SockJS closed unexpectedly');
-      }
-    };
-    
-    // Create STOMP client
-    this.client = new Client({
-      webSocketFactory: () => socket,
-      reconnectDelay: this.reconnectDelay,
+    const wsUrl = CONFIG.WS_URL;
+
+    const client = this.client = new Client({
+      webSocketFactory: () => new SockJS(wsUrl),
+      reconnectDelay: 0,
       heartbeatIncoming: 4000,
       heartbeatOutgoing: 4000,
       debug: (str) => {
@@ -168,6 +125,7 @@ class WebSocketService {
         if (onError) onError(new Error('WebSocket connection error'));
       },
       onWebSocketClose: (event) => {
+        if (this.client !== client) return;
         console.log('WebSocket closed:', event.code, event.reason || 'No reason');
         this.isConnected = false;
         
@@ -182,8 +140,8 @@ class WebSocketService {
         if (this.reconnectAttempts < this.maxReconnectAttempts && event.code !== 1000) {
           this.reconnectAttempts++;
           console.log(`🔄 Attempting to reconnect (${this.reconnectAttempts}/${this.maxReconnectAttempts})...`);
-          setTimeout(() => {
-            if (!this.isConnected) {
+          this.reconnectTimer = setTimeout(() => {
+            if (this.client === client && !this.isConnected) {
               this.connect(onConnect, onError);
             }
           }, this.reconnectDelay);
@@ -215,6 +173,8 @@ class WebSocketService {
    * Disconnect from WebSocket server
    */
   disconnect() {
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
     if (this.client) {
       // Unsubscribe from all topics
       this.subscriptions.forEach((subscription) => {
@@ -236,9 +196,7 @@ class WebSocketService {
       this.typingSubscriptions.clear();
 
       // Deactivate client
-      if (this.client.connected) {
-        this.client.deactivate();
-      }
+      this.client.deactivate();
       this.client = null;
     }
     this.isConnected = false;
@@ -281,9 +239,6 @@ class WebSocketService {
           });
         }
         
-        if (onMessage) {
-          onMessage(data);
-        }
       } catch (error) {
         console.error('Error parsing message:', error);
       }
@@ -354,9 +309,6 @@ class WebSocketService {
           });
         }
         
-        if (onTyping) {
-          onTyping(data);
-        }
       } catch (error) {
         console.error('Error parsing typing indicator:', error);
       }
