@@ -87,7 +87,7 @@ export default function SearchPage() {
       const userResponse = await searchUsers(keyword);
       const { items: usersList } = extractArrayFromResponse(userResponse.data);
       setUsers(usersList.map(user => ({
-        id: user.id || user.userId || user._id,
+        id: user.userId || user.id || user._id,
         username: user.username || user.userName || '',
         firstName: user.firstName || '',
         lastName: user.lastName || '',

@@ -69,3 +69,11 @@ Môi trường thực tế: OpenJDK 21, Maven 3.9.12, Node 26.13.1; MySQL 8.4, M
 Xem README của hai repo. Bộ API test nằm ở `tests/api_smoke_test.py`; unit test BE trong từng module; FE có `npm test`, `npm run test:contract`, `npm run test:e2e`.
 
 Log chi tiết và thông tin test nhạy cảm nằm trong `.run/`, `target/surefire-reports/`, hoặc thư mục kết quả Playwright được Git bỏ qua. Không commit token, mật khẩu thật, dependency cache, JAR hoặc database test.
+
+## Bổ sung: sửa luồng mở profile từ tìm kiếm (2026-12-01)
+
+Khi chụp demo, phát hiện một luồng chưa được kiểm tra trong vòng trước: kết quả tìm kiếm lấy `ProfileResponse.id` (ID bản ghi profile) làm đường dẫn, trong khi API tra cứu cần `userId` (ID tài khoản). Vì vậy chọn người dùng từ kết quả tìm kiếm trả 404. Trang profile chỉ kiểm tra dữ liệu có tồn tại để hiện spinner, nên không thoát khỏi trạng thái chờ khi API trả lỗi.
+
+Đã sửa thứ tự chọn ID ở kết quả tìm kiếm; chuẩn hóa ID tài khoản trong trang profile; tách trạng thái tải và trạng thái lỗi; bỏ qua response cũ khi đổi người đang xem. Danh sách bạn bè giờ tra đúng người còn lại trong bản ghi friendship, lấy profile theo batch và tạo liên kết bằng ID tài khoản, kể cả ở trang cá nhân của chính mình. Không tải bài viết khi profile chưa được tìm thấy.
+
+Kiểm tra bổ sung: **4/4 test Chromium PASS** (tìm kiếm → profile, bạn bè trong trang cá nhân, 404, dịch vụ trả 503); **19/19 Vitest PASS** và production build PASS. Test hồi quy nằm tại `web-app/e2e/profile.spec.js`. Dữ liệu tài khoản demo được giữ ở BE local và không được commit.

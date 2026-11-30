@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   Box,
   CircularProgress,
@@ -65,6 +65,7 @@ import PeopleIcon from "@mui/icons-material/People";
 import PersonIcon from "@mui/icons-material/Person";
 import { getApiUrl, API_ENDPOINTS } from "../config/apiConfig";
 import { getToken } from "../services/localStorageService";
+import { apiFetch } from "../services/apiHelper";
 import Post from "../components/Post";
 import PageLayout from "./PageLayout";
 import CreatePostButton from "../components/CreatePostButton";
@@ -75,6 +76,7 @@ export default function ProfileEnhancedPage() {
   const { user: currentUser, loadUser } = useUser();
   const [userDetails, setUserDetails] = useState(null); // Profile data to display (can be different user)
   const [loadingProfile, setLoadingProfile] = useState(true);
+  const [profileError, setProfileError] = useState(null);
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
   const [uploading, setUploading] = useState(false);
   const [editingAbout, setEditingAbout] = useState(false);
@@ -132,195 +134,94 @@ export default function ProfileEnhancedPage() {
   }, [editingAbout, userDetails, editProfileData]);
 
   useEffect(() => {
-    if (!isAuthenticated()) {
-      navigate("/login");
-      return;
-    }
+    let active = true;
+    setLoadingProfile(true);
+    setProfileError(null);
+    setUserDetails(null);
 
     const loadProfile = async () => {
-      setLoadingProfile(true);
-      setUserDetails(null);
-      
       try {
-        if (profileUserId) {
-          const targetUserId = String(profileUserId).trim();
-          
-          if (!targetUserId || targetUserId === 'undefined' || targetUserId === 'null') {
-            console.error('Invalid profileUserId:', profileUserId);
-            setSnackbar({ open: true, message: "ID người dùng không hợp lệ", severity: "error" });
-            setLoadingProfile(false);
-            return;
-          }
-          
-          console.log('Loading profile for userId:', targetUserId);
-          const response = await getUserProfileById(targetUserId, false);
-          
-          if (!response || response.status === 404 || response.data === null) {
-            console.warn('Profile not found for userId:', targetUserId);
-            setSnackbar({ open: true, message: "Không tìm thấy người dùng này", severity: "error" });
-            setUserDetails(null);
-            setLoadingProfile(false);
-            return;
-          }
-          
-          let profileData = null;
-          if (response?.data) {
-            profileData = response.data.result || response.data.data || response.data;
-          } else if (response?.result) {
-            profileData = response.result;
-          } else if (response && typeof response === 'object' && !response.status) {
-            profileData = response;
-          }
-          
-          if (profileData && typeof profileData === 'object' && Object.keys(profileData).length > 0) {
-            console.log('Profile loaded successfully:', profileData.id || profileData.userId, profileData.username);
-            setUserDetails(profileData);
-          } else {
-            console.warn('Profile data not found or invalid format');
-            setSnackbar({ open: true, message: "Không thể tải thông tin người dùng", severity: "error" });
-            setUserDetails(null);
-          }
-        } else {
-          // No userId in route, load my own profile from API
-          console.log('Loading my profile from API');
-          try {
-            const response = await getMyInfo();
-            console.log('getMyInfo response:', response);
-            
-            // Parse response - handle different response formats
-            let profileData = null;
-            if (response?.data) {
-              profileData = response.data.result || response.data.data || response.data;
-            } else if (response?.result) {
-              profileData = response.result;
-            } else if (response && typeof response === 'object' && !response.status && !response.data) {
-              profileData = response;
-            }
-            
-            console.log('Parsed profileData:', profileData);
-            
-            if (profileData && typeof profileData === 'object' && Object.keys(profileData).length > 0) {
-              console.log('My profile loaded:', profileData.id || profileData.userId, profileData.username);
-              // Merge with currentUser context if available for complete info
-              if (currentUser) {
-                setUserDetails({
-                  ...profileData,
-                  // Ensure we have all fields from both sources
-                  id: profileData.id || profileData.userId || currentUser.id || currentUser.userId,
-                  userId: profileData.userId || profileData.id || currentUser.userId || currentUser.id,
-                  username: profileData.username || currentUser.username,
-                  email: profileData.email || currentUser.email,
-                  firstName: profileData.firstName || currentUser.firstName,
-                  lastName: profileData.lastName || currentUser.lastName,
-                  avatar: profileData.avatar || currentUser.avatar,
-                  backgroundImage: profileData.backgroundImage || profileData.coverImage || currentUser.backgroundImage,
-                  coverImage: profileData.coverImage || profileData.backgroundImage || currentUser.coverImage,
-                });
-              } else {
-                setUserDetails(profileData);
-              }
-            } else {
-              console.warn('My profile data not found or invalid format, using currentUser fallback');
-              // Fallback to currentUser from context if available
-              if (currentUser) {
-                console.log('Using currentUser as profile data');
-                setUserDetails(currentUser);
-              } else {
-                console.error('No profile data and no currentUser available');
-                setUserDetails(null);
-              }
-            }
-          } catch (profileError) {
-            console.error('Error in getMyInfo:', profileError);
-            // If getMyInfo fails, use currentUser as fallback
-            if (currentUser) {
-              console.log('Using currentUser as fallback after error');
-              setUserDetails(currentUser);
-            } else {
-              setUserDetails(null);
-            }
-            throw profileError; // Re-throw to be caught by outer catch
-          }
+        const targetUserId = profileUserId?.trim();
+        if (profileUserId && (!targetUserId || ['undefined', 'null'].includes(targetUserId))) {
+          throw new Error("ID người dùng không hợp lệ");
+        }
+        const response = targetUserId
+          ? await getUserProfileById(targetUserId)
+          : await getMyInfo();
+        const profile = response?.data?.result || response?.data;
+        if (!profile || response.status === 404) {
+          throw Object.assign(new Error("Không tìm thấy người dùng này"), { status: 404 });
+        }
+        if (active) {
+          setUserDetails({
+            ...profile,
+            id: profile.userId || profile.id,
+            userId: profile.userId || profile.id,
+            profileId: profile.profileId || (profile.userId ? profile.id : undefined),
+          });
         }
       } catch (error) {
-        console.error("Error loading profile:", error);
-        const errorData = error?.response?.data || {};
-        const errorMessage = errorData.message || errorData.error || error?.message || "Không thể tải thông tin người dùng";
-        
-        if (error?.response?.status === 404) {
-          setSnackbar({ open: true, message: "Không tìm thấy người dùng này", severity: "error" });
-        } else if (error?.response?.status === 403) {
-          setSnackbar({ open: true, message: "Bạn không có quyền xem trang này", severity: "error" });
-        } else {
-          setSnackbar({ open: true, message: errorMessage, severity: "error" });
-        }
-        
-        if (!profileUserId && currentUser) {
-          console.log('Using currentUser from context as fallback');
-          setUserDetails(currentUser);
-        } else {
-          setUserDetails(null);
+        if (active) {
+          const status = error?.response?.status || error.status;
+          setProfileError(status === 404 ? "Không tìm thấy người dùng này"
+            : error?.response?.data?.message || error.message || "Không thể tải thông tin người dùng");
         }
       } finally {
-        setLoadingProfile(false);
+        if (active) setLoadingProfile(false);
       }
     };
-
     loadProfile();
-  }, [profileUserId, navigate, currentUser, loadUser]);
-
-  // Load social info and friends when profile is loaded
-  useEffect(() => {
-    const isOwnProfile = !profileUserId || (currentUser && (String(profileUserId) === String(currentUser.id) || String(profileUserId) === String(currentUser.userId)));
-    if (userDetails && profileUserId && !isOwnProfile) {
-      loadSocialInfo();
-      loadFriends();
-    }
-  }, [userDetails, profileUserId, currentUser]);
+    return () => { active = false; };
+  }, [profileUserId]);
 
   const loadSocialInfo = async () => {
     if (!profileUserId) return;
     try {
       const response = await getSocialInfo(profileUserId);
-      console.log('Social info response:', response);
-      const info = response?.data?.result || response?.data;
-      console.log('Parsed social info:', info);
-      setSocialInfo(info);
+      setSocialInfo(response?.data?.result || response?.data);
     } catch (error) {
-      console.error('Error loading social info:', error);
-      console.error('Error details:', error.response);
-      // Set default values if error
-      setSocialInfo({
-        isFriend: false,
-        isFollowing: false,
-        hasSentFriendRequest: false,
-        hasReceivedFriendRequest: false,
-      });
+      setSocialInfo(null);
     }
   };
 
-  const loadFriends = async () => {
-    if (!profileUserId) return;
+  // Friendship records contain two account IDs and a separate friendship ID.
+  // Resolve the other account, then load its profile before rendering links.
+  useEffect(() => {
+    const targetUserId = userDetails?.userId;
+    if (!targetUserId) return;
+    let active = true;
+    setFriendsList([]);
     setLoadingFriends(true);
-    try {
-      // Try to get friends of the profile user
-      const response = await getAllFriends(profileUserId, 1, 9); // Load 9 friends for grid
-      const { items } = extractArrayFromResponse(response.data);
-      setFriendsList(items || []);
-    } catch (error) {
-      console.error('Error loading friends:', error);
-      // If error, try without userId (current user's friends)
+    const ownProfile = !profileUserId || targetUserId === (currentUser?.userId || currentUser?.id);
+    if (!ownProfile) loadSocialInfo();
+    else setSocialInfo(null);
+
+    const loadFriends = async () => {
       try {
-        const response = await getAllFriends(null, 1, 9);
+        const response = await getAllFriends(targetUserId, 1, 9);
         const { items } = extractArrayFromResponse(response.data);
-        setFriendsList(items || []);
-      } catch (err) {
-        setFriendsList([]);
+        const userIds = [...new Set(items.map(friendship =>
+          friendship.friendId
+            ? (friendship.userId === targetUserId ? friendship.friendId : friendship.userId)
+            : friendship.userId
+        ).filter(Boolean))];
+        if (!userIds.length) return;
+        const query = new URLSearchParams(userIds.map(id => ['userIds', id]));
+        const profiles = await apiFetch(`${API_ENDPOINTS.USER.BATCH_PROFILES}?${query}`);
+        if (active) {
+          setFriendsList(extractArrayFromResponse(profiles.data).items.map(profile => ({
+            ...profile, id: profile.userId, userId: profile.userId, profileId: profile.id,
+          })));
+        }
+      } catch (error) {
+        if (active) setFriendsList([]);
+      } finally {
+        if (active) setLoadingFriends(false);
       }
-    } finally {
-      setLoadingFriends(false);
-    }
-  };
+    };
+    loadFriends();
+    return () => { active = false; };
+  }, [userDetails?.userId, profileUserId, currentUser?.userId, currentUser?.id]);
 
   const handleAvatarClick = () => avatarInputRef.current?.click();
   const handleCoverClick = () => coverInputRef.current?.click();
@@ -618,9 +519,9 @@ export default function ProfileEnhancedPage() {
   const lastProfileUserIdRef = useRef(null);
   
   useEffect(() => {
-    const targetUserId = profileUserId || userDetails?.id;
+    const targetUserId = userDetails?.userId;
     
-    if (!targetUserId) {
+    if (loadingProfile || !targetUserId) {
       return;
     }
     
@@ -636,7 +537,7 @@ export default function ProfileEnhancedPage() {
     if (!postsLoading && !postsInitialized && posts.length === 0) {
       loadMyPosts(1);
     }
-  }, [profileUserId, userDetails?.id, postsLoading, posts.length, postsInitialized, loadMyPosts]);
+  }, [profileUserId, userDetails?.userId, loadingProfile, postsLoading, posts.length, postsInitialized, loadMyPosts]);
 
   // Infinite scroll for posts
   useEffect(() => {
@@ -721,6 +622,9 @@ export default function ProfileEnhancedPage() {
         setUserDetails(prev => ({
           ...prev,
           ...updatedProfile,
+          id: updatedProfile.userId || prev.userId || prev.id,
+          userId: updatedProfile.userId || prev.userId || prev.id,
+          profileId: updatedProfile.id,
           // Ensure all fields are updated
           bio: updatedProfile.bio !== undefined ? updatedProfile.bio : prev?.bio,
           city: updatedProfile.city !== undefined ? updatedProfile.city : prev?.city,
@@ -901,11 +805,22 @@ export default function ProfileEnhancedPage() {
     return lines.length > 2 || bio.length > 120;
   };
 
-  if (!userDetails) {
+  if (loadingProfile) {
     return (
       <PageLayout>
         <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", height: "50vh" }}>
           <CircularProgress size={50} />
+        </Box>
+      </PageLayout>
+    );
+  }
+
+  if (!userDetails) {
+    return (
+      <PageLayout>
+        <Box sx={{ maxWidth: 600, mx: "auto", p: 4, mt: 6 }}>
+          <Alert severity="error">{profileError || "Không thể tải thông tin người dùng"}</Alert>
+          <Button onClick={() => navigate("/")} sx={{ mt: 2 }}>Về trang chủ</Button>
         </Box>
       </PageLayout>
     );
@@ -2228,7 +2143,7 @@ export default function ProfileEnhancedPage() {
                         ) : (
                           <Grid container spacing={1.5}>
                             {friendsList.slice(0, 9).map((friend) => {
-                              const friendId = friend.friendId || friend.id || friend.userId;
+                              const friendId = friend.userId || friend.friendId || friend.id;
                               const friendName = friend.firstName && friend.lastName
                                 ? `${friend.lastName} ${friend.firstName}`.trim()
                                 : friend.username || friend.name || "Người dùng";
@@ -2237,8 +2152,13 @@ export default function ProfileEnhancedPage() {
                               return (
                                 <Grid item xs={4} key={friendId}>
                                   <Box
-                                    onClick={() => navigate(`/profile/${friendId}`)}
+                                    component={Link}
+                                    to={`/profile/${friendId}`}
+                                    aria-label={`Xem trang cá nhân của ${friendName}`}
                                     sx={{
+                                      display: "block",
+                                      textDecoration: "none",
+                                      color: "inherit",
                                       cursor: "pointer",
                                       p: 1.5,
                                       borderRadius: 2,
