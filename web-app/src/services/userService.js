@@ -20,6 +20,9 @@ export const getMyInfo = async () => {
     const mergedData = {
       ...identityData,
       ...profileData,
+      id: identityData.id,
+      userId: identityData.id,
+      profileId: profileData?.id,
       // Ensure roles from identity are preserved
       roles: identityData?.roles || profileData?.roles,
       // Ensure profile media fields are preserved

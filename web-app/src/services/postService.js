@@ -65,7 +65,7 @@ export const createPost = async (postData) => {
 export const updatePost = async (postId, postData) => {
   const formData = new FormData();
   
-  if (postData.content) {
+  if (postData.content !== undefined && postData.content !== null) {
     formData.append('content', postData.content);
   }
   

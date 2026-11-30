@@ -6,7 +6,7 @@ export const getFriendRequests = async (page = 1, size = 20) => {
 };
 
 export const getFriendSuggestions = async (page = 1, size = 20) => {
-  return apiFetch(API_ENDPOINTS.FRIEND.SUGGESTIONS);
+  return apiFetch(`${API_ENDPOINTS.FRIEND.SUGGESTIONS}?limit=${size}`);
 };
 
 export const getAllFriends = async (userId = null, page = 1, size = 20) => {
@@ -55,8 +55,8 @@ export const getSentFriendRequests = async (page = 1, size = 20) => {
 };
 
 export const cancelFriendRequest = async (userId) => {
-  // Cancel sent friend request - use DELETE on the same endpoint as SEND_REQUEST
-  return apiFetch(API_ENDPOINTS.FRIEND.SEND_REQUEST.replace(':id', userId), {
+  // Cancel a pending outgoing request.
+  return apiFetch(API_ENDPOINTS.FRIEND.CANCEL_REQUEST.replace(':id', userId), {
     method: 'DELETE',
   });
 };

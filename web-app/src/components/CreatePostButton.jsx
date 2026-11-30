@@ -561,24 +561,6 @@ export default function CreatePostButton({ user, onPostCreated, show = true, def
                     </Typography>
                   </Stack>
                 </MenuItem>
-                <MenuItem value="FRIENDS" sx={{ fontSize: 14 }}>
-                  <Stack direction="row" spacing={1} alignItems="center">
-                    <Chip 
-                      label="Bạn bè" 
-                      size="small" 
-                      sx={(t) => ({ 
-                        height: 24,
-                        fontSize: 12,
-                        fontWeight: 600,
-                        bgcolor: alpha(t.palette.info.main, 0.1),
-                        color: "info.main",
-                      })}
-                    />
-                    <Typography variant="body2" color="text.secondary" sx={{ fontSize: 12 }}>
-                      Chỉ bạn bè mới xem được
-                    </Typography>
-                  </Stack>
-                </MenuItem>
                 <MenuItem value="PRIVATE" sx={{ fontSize: 14 }}>
                   <Stack direction="row" spacing={1} alignItems="center">
                     <Chip 

@@ -1,40 +1,35 @@
-import { createContext, useContext, useState } from 'react'
-import { getCurrentUser } from '../utils/mockAuth'
+import { createContext, useContext, useEffect, useState } from 'react';
+import { websocketService } from '../services/websocketService';
+import { logIn, logOut, registerAccount } from '../services/identityService';
+import { getToken, KEY_TOKEN, TOKEN_CHANGED_EVENT } from '../services/localStorageService';
 
-const AuthContext = createContext(null)
-
+const AuthContext = createContext(null);
 export const useAuth = () => {
-  const context = useContext(AuthContext)
-  if (!context) {
-    throw new Error('useAuth must be used within AuthProvider')
-  }
-  return context
-}
+  const context = useContext(AuthContext);
+  if (!context) throw new Error('useAuth must be used within AuthProvider');
+  return context;
+};
 
 export function AuthProvider({ children }) {
-  const [user] = useState(getCurrentUser())
-  const [token] = useState('static-auth-token')
-  const [loading] = useState(false)
-
-  const login = async () => {
-    return { user: getCurrentUser(), token: 'static-auth-token' }
-  }
-
-  const register = async () => {
-    return { user: getCurrentUser(), token: 'static-auth-token' }
-  }
-
-  const logout = () => {}
-
-  const value = {
-    user,
-    token,
-    loading,
-    login,
-    register,
-    logout,
-    isAuthenticated: true,
-  }
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+  const [token, setToken] = useState(getToken);
+  useEffect(() => {
+    const sync = () => {
+      const current = getToken();
+      if (!current) websocketService.disconnect();
+      setToken(current);
+    };
+    const onStorage = event => {
+      if (event.key === KEY_TOKEN || event.key === null) sync();
+    };
+    window.addEventListener(TOKEN_CHANGED_EVENT, sync);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(TOKEN_CHANGED_EVENT, sync);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+  return <AuthContext.Provider value={{ token, loading: false, login: logIn,
+    register: registerAccount, logout: logOut, isAuthenticated: Boolean(token) }}>
+    {children}
+  </AuthContext.Provider>;
 }

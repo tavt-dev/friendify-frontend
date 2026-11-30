@@ -9,10 +9,10 @@ import { apiFetch } from './apiHelper';
  * @param {string} postId - Optional post ID
  * @returns {Promise<{data: any, status: number}>}
  */
-export const uploadImage = async (file, imageType = 'POST', ownerId = null, postId = null) => {
+export const uploadImage = async (file, imageType = 'POST_IMAGE', ownerId = null, postId = null) => {
   const formData = new FormData();
   formData.append('file', file);
-  formData.append('type', imageType);
+  formData.append('type', ({ POST: 'POST_IMAGE', COVER: 'BACKGROUND_IMAGE' })[imageType] || imageType);
   if (ownerId) {
     formData.append('ownerId', ownerId);
   }
@@ -34,12 +34,12 @@ export const uploadImage = async (file, imageType = 'POST', ownerId = null, post
  * @param {string} postId - Optional post ID
  * @returns {Promise<{data: any, status: number}>}
  */
-export const uploadMultipleImages = async (files, imageType = 'POST', ownerId = null, postId = null) => {
+export const uploadMultipleImages = async (files, imageType = 'POST_IMAGE', ownerId = null, postId = null) => {
   const formData = new FormData();
   files.forEach((file) => {
     formData.append('files', file);
   });
-  formData.append('type', imageType);
+  formData.append('type', ({ POST: 'POST_IMAGE', COVER: 'BACKGROUND_IMAGE' })[imageType] || imageType);
   if (ownerId) {
     formData.append('ownerId', ownerId);
   }
@@ -61,9 +61,9 @@ export const uploadMultipleImages = async (files, imageType = 'POST', ownerId = 
  * @param {string} postId - Optional post ID
  * @returns {Promise<string>} The uploaded image URL
  */
-export const uploadImageAndGetUrl = async (file, imageType = 'POST', ownerId = null, postId = null) => {
+export const uploadImageAndGetUrl = async (file, imageType = 'POST_IMAGE', ownerId = null, postId = null) => {
   const response = await uploadImage(file, imageType, ownerId, postId);
-  return response?.data?.result?.url || response?.data?.url || response?.data?.data?.url || null;
+  return response?.data?.result?.secureUrl || response?.data?.secureUrl || response?.data?.result?.url || response?.data?.url || response?.data?.data?.url || null;
 };
 
 /**
@@ -74,13 +74,13 @@ export const uploadImageAndGetUrl = async (file, imageType = 'POST', ownerId = n
  * @param {string} postId - Optional post ID
  * @returns {Promise<string[]>} Array of uploaded image URLs
  */
-export const uploadMultipleImagesAndGetUrls = async (files, imageType = 'POST', ownerId = null, postId = null) => {
+export const uploadMultipleImagesAndGetUrls = async (files, imageType = 'POST_IMAGE', ownerId = null, postId = null) => {
   const response = await uploadMultipleImages(files, imageType, ownerId, postId);
   if (Array.isArray(response?.data?.result)) {
-    return response.data.result.map(item => item.url || item.data?.url).filter(Boolean);
+    return response.data.result.map(item => item.secureUrl || item.url || item.data?.url).filter(Boolean);
   }
   if (Array.isArray(response?.data)) {
-    return response.data.map(item => item.url || item.data?.url).filter(Boolean);
+    return response.data.map(item => item.secureUrl || item.url || item.data?.url).filter(Boolean);
   }
   return [];
 };

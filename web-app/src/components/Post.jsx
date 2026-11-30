@@ -867,6 +867,7 @@ const Post = forwardRef((props, ref) => {
 
   return (
     <Paper
+      component="article"
       ref={ref}
       elevation={0}
       sx={(t) => ({

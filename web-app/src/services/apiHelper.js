@@ -1,4 +1,4 @@
-import { getToken } from './localStorageService';
+import { getToken, removeToken } from './localStorageService';
 import { getApiUrl } from '../config/apiConfig';
 
 
@@ -29,6 +29,8 @@ export const apiFetch = async (endpoint, options = {}) => {
 
   try {
     const response = await fetch(url, config);
+
+    if (response.status === 401 && token) removeToken();
 
     if (!response.ok && response.status === 404 && suppress404) {
       return { data: null, status: 404 };

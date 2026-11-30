@@ -1,4 +1,5 @@
-import { Route, Routes, Navigate } from 'react-router-dom'
+import { Route, Routes, Navigate, Outlet } from 'react-router-dom'
+import { useAuth } from '../contexts/AuthContext'
 import HomePage from '../pages/HomePage'
 import ProfileEnhancedPage from '../pages/ProfileEnhancedPage'
 import ChatPage from '../pages/ChatPage'
@@ -15,23 +16,31 @@ import VerifyOtpPage from "../pages/VerifyOtpPage";
 import OAuthCallbackPage from "../pages/OAuthCallbackPage";
 import AdminPage from '../pages/AdminPage'
 
+const RequireAuth = () => {
+  const { isAuthenticated } = useAuth();
+  return isAuthenticated ? <Outlet /> : <Navigate to="/login" replace />;
+};
+
 const AppRoutes = () => {
   return (
     <Routes>
-      <Route path="/" element={<HomePage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-      <Route path="/profile/:id" element={<ProfileEnhancedPage />} />
-      <Route path="/profile" element={<ProfileEnhancedPage />} />
-      <Route path="/chat" element={<ChatPage />} />
-      <Route path="/friends" element={<FriendsPage />} />
-      <Route path="/groups" element={<GroupPage />} />
-      <Route path="/groups/:groupId" element={<GroupDetailPage />} />
-      <Route path="/saved" element={<SavedPage />} />
-      <Route path="/settings" element={<SettingsPage />} />
-      <Route path="/search" element={<SearchPage />} />
-      <Route path="/admin" element={<AdminPage />} />
+      <Route path="/reset-password" element={<ForgotPasswordPage />} />
+      <Route element={<RequireAuth />}>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/profile/:id" element={<ProfileEnhancedPage />} />
+        <Route path="/profile" element={<ProfileEnhancedPage />} />
+        <Route path="/chat" element={<ChatPage />} />
+        <Route path="/friends" element={<FriendsPage />} />
+        <Route path="/groups" element={<GroupPage />} />
+        <Route path="/groups/:groupId" element={<GroupDetailPage />} />
+        <Route path="/saved" element={<SavedPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/search" element={<SearchPage />} />
+        <Route path="/admin" element={<AdminPage />} />
+      </Route>
       <Route path="/verify-user" element={<VerifyOtpPage />} />
       <Route path="/oauth2/redirect" element={<OAuthCallbackPage />} />
 

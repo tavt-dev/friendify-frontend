@@ -1,5 +1,5 @@
 import { getToken, removeToken, setToken } from "./localStorageService";
-import { API_ENDPOINTS, CONFIG } from "../config/apiConfig";
+import { API_ENDPOINTS, getApiUrl } from "../config/apiConfig";
 import { apiFetch } from "./apiHelper";
 
 export const logIn = async (username, password) => {
@@ -26,8 +26,15 @@ export const logIn = async (username, password) => {
   }
 };
 
-export const logOut = () => {
+export const logOut = async () => {
+  const token = getToken();
   removeToken();
+  if (token) {
+    await apiFetch(API_ENDPOINTS.IDENTITY.LOGOUT, {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    }).catch(() => {});
+  }
 };
 
 export const isAuthenticated = () => {
@@ -97,7 +104,7 @@ export const verifyUser = async ({ email, otpCode }) => {
 
 export const loginWithGoogle = () => {
   // Use relative path to go through Vite proxy -> Gateway
-  const googleLoginUrl = `/api/v1/identity/oauth2/authorization/google`;
+  const googleLoginUrl = getApiUrl("/identity/oauth2/authorization/google");
   
   window.location.href = googleLoginUrl;
 }
@@ -107,58 +114,8 @@ export const changePassword = async (currentPassword, newPassword) => {
     throw new Error('Current password and new password are required');
   }
 
-  const trimmedCurrent = currentPassword.trim();
-  const trimmedNew = newPassword.trim();
-
-  try {
-    // Most common format: oldPassword and newPassword
-    const response = await apiFetch(API_ENDPOINTS.IDENTITY.CHANGE_PASSWORD, {
-      method: 'PUT',
-      body: JSON.stringify({
-        oldPassword: trimmedCurrent,
-        newPassword: trimmedNew,
-      }),
-    });
-
-    return response;
-  } catch (error) {
-    console.error('Error changing password with oldPassword format:', error);
-    
-    // If 400 error, try with currentPassword format
-    if (error?.response?.status === 400) {
-      try {
-        console.log('Trying with currentPassword format...');
-        const response = await apiFetch(API_ENDPOINTS.IDENTITY.CHANGE_PASSWORD, {
-          method: 'PUT',
-          body: JSON.stringify({
-            currentPassword: trimmedCurrent,
-            newPassword: trimmedNew,
-          }),
-        });
-        return response;
-      } catch (secondError) {
-        console.error('Error with currentPassword format:', secondError);
-        // Try POST method as last resort
-        if (secondError?.response?.status === 400 || secondError?.response?.status === 405) {
-          try {
-            console.log('Trying with POST method...');
-            const response = await apiFetch(API_ENDPOINTS.IDENTITY.CHANGE_PASSWORD, {
-              method: 'POST',
-              body: JSON.stringify({
-                oldPassword: trimmedCurrent,
-                newPassword: trimmedNew,
-              }),
-            });
-            return response;
-          } catch (postError) {
-            console.error('Error with POST method:', postError);
-            throw postError;
-          }
-        }
-        throw secondError;
-      }
-    }
-    
-    throw error;
-  }
-}
+  return apiFetch(API_ENDPOINTS.IDENTITY.CHANGE_PASSWORD, {
+    method: 'PUT',
+    body: JSON.stringify({ oldPassword: currentPassword, newPassword }),
+  });
+};

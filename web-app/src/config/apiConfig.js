@@ -2,10 +2,10 @@
 
 // Cấu hình API Gateway
 export const CONFIG = {
-  API_GATEWAY: "/api/v1",
+  API_GATEWAY: (import.meta.env.VITE_API_BASE_URL || "/api/v1").replace(/\/+$/, ""),
   
 
-  WS_URL: "/chat/ws", 
+  WS_URL: import.meta.env.VITE_WS_URL || `${(import.meta.env.VITE_API_BASE_URL || "/api/v1").replace(/\/+$/, "")}/chat/ws`,
 };
 
 // Helper function 
@@ -51,7 +51,7 @@ export const API_ENDPOINTS = {
     UPDATE_BACKGROUND: '/profile/users/background',
     GET_ALL_PROFILES: '/profile/users',
     GET_PROFILE: '/profile/users/:id', 
-    BATCH_PROFILES: '/profile/internal/users/batch',
+    BATCH_PROFILES: '/profile/users/batch',
     UPDATE_USER: '/identity/users/:id', // Admin update user
     DELETE_USER: '/identity/users/:id', // Admin delete user
   },
@@ -98,9 +98,9 @@ export const API_ENDPOINTS = {
     GET_POST_LIKES: '/interaction/likes/post/:id',
     
     // Internal APIs
-    INTERNAL_LIKE_COUNT: '/interaction/internal/likes/post/:id/count',
-    INTERNAL_IS_LIKED: '/interaction/internal/likes/post/:id/is-liked',
-    INTERNAL_COMMENT_COUNT: '/interaction/internal/comments/post/:id/count',
+    INTERNAL_LIKE_COUNT: '/interaction/likes/post/:id/count',
+    INTERNAL_IS_LIKED: '/interaction/likes/post/:id/is-liked',
+    INTERNAL_COMMENT_COUNT: '/interaction/comments/post/:id/count',
   },
 
   // --- GROUP SERVICE (Port 8089) ---
@@ -139,7 +139,8 @@ export const API_ENDPOINTS = {
     SENT_REQUESTS: '/social/friendships/sent-requests',
     RECEIVED_REQUESTS: '/social/friendships/received-requests',
     SEARCH: '/social/friendships/search',
-    SUGGESTIONS: '/social/friendships/suggestions',
+    SUGGESTIONS: '/social/friendships/suggested',
+    CANCEL_REQUEST: '/social/friendships/:id/cancel',
     
     // Follows
     FOLLOW: '/social/follows/:id', // POST

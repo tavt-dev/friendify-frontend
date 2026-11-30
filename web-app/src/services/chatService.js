@@ -214,7 +214,7 @@ export const promoteToAdmin = async (conversationId, participantId) => {
   const endpoint = API_ENDPOINTS.CHAT.PROMOTE_TO_ADMIN.replace(':id', conversationId);
   return apiFetch(endpoint, {
     method: 'POST',
-    body: JSON.stringify({ participantId }),
+    body: JSON.stringify({ participantIds: [participantId] }),
   });
 };
 
